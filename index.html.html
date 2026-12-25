@@ -1059,7 +1059,7 @@ rows.addEventListener('click',function(e){
  e.target.textContent=ok?'保存しました':'一時保存のみ';setTimeout(function(){e.target.textContent='保存';},1800);
 });
 
-gen();renderRoutes();
+function loadSharedRoutes(){  if(!location.protocol.startsWith('http'))return;  fetch('./routes.json?t='+Date.now())   .then(function(r){return r.ok?r.json():null;})   .then(function(list){    if(!Array.isArray(list)||!list.length)return;    var cur=load('tokai_routes_shared');    if(!Array.isArray(cur)||!cur.length){     DEFAULT_ROUTES=list;     renderRoutes();    }   })   .catch(function(){}); } gen();renderRoutes();loadSharedRoutes();
 </script>
 </body>
 </html>
