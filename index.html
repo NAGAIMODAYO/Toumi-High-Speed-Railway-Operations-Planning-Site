@@ -1,13 +1,11 @@
-<!DOCTYPE html>
-<html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>運行情報設定盤 - 東海高速鉄道（発着番線自動割当対応）</title>
-<meta name="claude:search" content="鉄道の編成ごとの設定（路線の複数選択、車種、種別、始発・終着駅、運転開始時刻、往復回数、途中種別変更）から、列車番号・牽引定数・速度種別・確定番線付きの時刻表を文字で自動生成し、コピーできるツール。ダーク／ホワイトモード切替対応。">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap" rel="stylesheet">
-<style>
-:root{
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>運行情報設定盤 - 東海高速鉄道（発着番線自動割当対応）</title>
+  <meta name="claude:search" content="鉄道の編成ごとの設定（路線の複数選択、車種、種別）">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
  --bg:#05080f;--panel:#0b1220;--line:#16243d;--blue:#2f6bff;--sky:#7fd4ff;--ice:#d9f1ff;--mute:#8aa0bd;
  --field:#000;--pre-bg:#000;--man-text:#c4d6ea;--tab-active-bg:#2f6bff;--tab-active-text:#fff;
  color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)
@@ -1075,7 +1073,118 @@ function loadSharedRoutes(){
   })
   .catch(function(){});
 }
-gen();renderRoutes();loadSharedRoutes();
+ // ===== Supabase 自動同期（行路保存・特記事項・編成入力） =====
+var SUPABASE_URL = 'https://rczvegehtwybeuxxnsbf.supabase.co';
+var SUPABASE_ANON_KEY = 'sb_publishable_KpLlcjoYfSrVCbr4uVwxjw_0b0he2q5';
+var SYNC_ROOM_ID = 'tokai-main';
+
+var sbClient = (window.supabase && SUPABASE_URL.indexOf('YOUR-') !== 0)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+var syncTimer = null;
+var applyingRemote = false;
+var lastSyncedAt = 0;
+
+function getNoteTargetsState(){
+  var arr = [];
+  noteBox.querySelectorAll('.nt-chk').forEach(function(cb){ arr.push(!!cb.checked); });
+  return arr;
+}
+function applyNoteTargetsState(arr){
+  if(!Array.isArray(arr)) return;
+  noteBox.querySelectorAll('.nt-chk').forEach(function(cb, i){
+    if(arr[i] !== undefined) cb.checked = !!arr[i];
+  });
+}
+function snapshotAllCards(){
+  return Array.prototype.slice.call(rows.children).map(function(c){ return snapCard(c); });
+}
+function applyAllCardsSnapshot(list){
+  if(!Array.isArray(list) || !list.length) return;
+  while(rows.children.length > list.length) rows.lastElementChild.remove();
+  while(rows.children.length < list.length) addRow();
+  list.forEach(function(d, i){
+    applyCard(rows.children[i], d);
+    syncVehicleCars(rows.children[i]);
+  });
+  renum();
+  syncNoteTargets();
+}
+
+function applyRemotePayload(row){
+  if(!row) return;
+  var ts = row.updated_at ? Date.parse(row.updated_at) : 0;
+  if(ts && ts <= lastSyncedAt) return;
+  lastSyncedAt = ts || Date.now();
+
+  applyingRemote = true;
+  try{
+    if(Array.isArray(row.routes)){
+      saveRoutes(row.routes);
+      renderRoutes();
+    }
+    var noteEl = noteBox.querySelector('.note');
+    if(noteEl && typeof row.note_text === 'string' && noteEl.value !== row.note_text){
+      noteEl.value = row.note_text;
+    }
+    if(Array.isArray(row.cards_snapshot) && row.cards_snapshot.length){
+      applyAllCardsSnapshot(row.cards_snapshot);
+    }
+    applyNoteTargetsState(row.note_targets);
+    gen();
+  } finally {
+    applyingRemote = false;
+  }
+}
+
+function pushSyncNow(){
+  if(!sbClient || applyingRemote) return;
+  var iso = new Date().toISOString();
+  lastSyncedAt = Date.parse(iso);
+  var noteEl = noteBox.querySelector('.note');
+  var payload = {
+    room_id: SYNC_ROOM_ID,
+    routes: routes(),
+    note_text: noteEl ? noteEl.value : '',
+    note_targets: getNoteTargetsState(),
+    cards_snapshot: snapshotAllCards(),
+    updated_at: iso
+  };
+  sbClient.from('tokai_sync').upsert(payload, { onConflict: 'room_id' })
+    .then(function(res){
+      if(res.error && msg) msg.textContent = '同期エラー: ' + res.error.message;
+    });
+}
+
+function scheduleSync(){
+  if(!sbClient || applyingRemote) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushSyncNow, 800);
+}
+
+function initSupabaseSync(){
+  if(!sbClient) return;
+  sbClient.from('tokai_sync')
+    .select('*')
+    .eq('room_id', SYNC_ROOM_ID)
+    .maybeSingle()
+    .then(function(res){
+      if(res.data) applyRemotePayload(res.data);
+    });
+
+  sbClient.channel('tokai-sync-' + SYNC_ROOM_ID)
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'tokai_sync',
+      filter: 'room_id=eq.' + SYNC_ROOM_ID
+    }, function(payload){
+      if(payload && payload.new) applyRemotePayload(payload.new);
+    })
+    .subscribe();
+}
+gen();renderRoutes();loadSharedRoutes();initSupabaseSync();
 </script>
 </body>
 </html>
