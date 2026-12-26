@@ -159,7 +159,7 @@ body.light .warn-box{color:#92400e;background:#fef3c7}
  <li><strong>進行方向：</strong>上り＝高原⇒津田森／下り＝津田森⇒高原（高原⇒津田森の上り側を小さい番線優先で割当）。</li>
  <li><strong>判定の並び順：</strong>先行列車が数字の小さい番線優先（例外あり）、後続列車は次の数字の番線へ入ります。</li>
  <li><strong>重複時の扱い：</strong>列車間隔は40秒以上を確保し、先勝ちで別番線へ逃がす → 全候補なしなら手前の運転間隔調整駅で番線が空くまで間隔調整（東海1・4番線は折り返し線のため学研都市方面へ進出不可） → それでも不可なら第1候補へ仮割当＋警告。</li>
- <li><strong>始発駅ロック：</strong>到着なしでも出発前〜発車まで使用中扱いとしてロックします。</li>
+ <li><strong>始発駅・終着駅ロック：</strong>始発駅・終着駅は3分（180秒）のホーム在線としてロックします。</li>
  <li><strong>折り返しロック延長：</strong>TURN=300秒の間は同番線ロックを延長（商工センター＝30秒、金原＝2番線引き上げ経由）。時刻表テキストには入れません。</li>
  <li><strong>退避設定：</strong>「自動退避設定」は後ろの速い列車に追いつかれるときに退避します。「桜並木退避設定」「森居退避設定」は指定駅で次の列車を先に出し、40秒後に発車します（後続がなければ退避せず注意を表示）。退避は運転間隔調整より優先します。</li>
  <li><strong>停車時間：</strong>原則全駅30秒です。</li>
@@ -187,7 +187,7 @@ body.light .warn-box{color:#92400e;background:#fef3c7}
  </div></details>
 
  <details><summary>4. 各駅番線ルール一覧</summary><div class="b"><div style="overflow-x:auto"><table><thead><tr><th>駅名</th><th>ナンバリング</th><th>候補番線ルール</th><th>備考</th></tr></thead><tbody>
- <tr><td>佐沼線</td><td>―</td><td>上り／下り：商工3／2、蓮見・晴海・八山・佐沼2／1、東浜4,3／2,1、森の端1／2</td><td>上り＝商工方面。商工の新線方面は上り1／下り4</td></tr>
+ <tr><td>佐沼線</td><td>―</td><td>上り／下り：商工4,3／3,4、蓮見・晴海・八山・佐沼2／1、東浜4,3／2,1、森の端1／2</td><td>商工センター手前に分岐があり3/4番線へ侵入・進出可</td></tr>
  <tr><td>高原</td><td>TR01</td><td>本線 4, 5 ／ 支線 6</td><td>満線時は手前駅（霞町等）で待機</td></tr>
  <tr><td>霞町</td><td>TR02</td><td>本線 1, 2 ／ 支線 3, 4, 5</td><td>3番線は南霞方支線のみ、4・5番線は高原方支線</td></tr>
  <tr><td>金原</td><td>TR03</td><td>1, 2</td><td>入庫時は2番線引き上げ経由でロック</td></tr>
@@ -307,6 +307,7 @@ function syncVehicleCars(c){
 }
 var SHORT_STOP=['高原','金原','森居','東海','展示場前','商工センター','桜並木','森の端','新大岩','市原','津田森','青葉町','東浜','東千野','富樫','三街道','有田'];
 function dwellOf(n){return 30}
+var TERMINAL_DWELL=180;
 var MANUAL={'臨時':1,'回送':1,'試運転':1};
 function picked(c){try{return JSON.parse((c.dataset&&c.dataset.stops)||'[]')}catch(e){return []}}
 var MOVE=180,DWELL=30,TURN=300,HEADWAY=40;
@@ -376,7 +377,7 @@ var STATION_CONFIG={
 function getCandidateTracks(st, ctx){
  if(ctx.line==='佐沼線'){
  var nb=ctx.dir==='down';
- if(st==='商工センター') return nb?[3]:[2];
+ if(st==='商工センター') return nb?[3,4]:[4,3];
  if(st==='東浜') return nb?[4,3]:[2,1];
  if(st==='森の端') return nb?[1]:[2];
  return nb?[2]:[1];
@@ -689,7 +690,9 @@ function assignAllPlatforms(cardsData){
  var ex=0;
  if(ev.minDep){ex=Math.max(0,ev.minDep-dep);dep+=ex;if(ex>0)cut=0;}
  var turnExt=(ev.end&&!ev.isLastLeg)?TURN+(cfg.turnExt||0):0;
- var lockStart=(ev.first?dep-hold[i]-HEADWAY:arr)-pre,lockEnd=dep+post+turnExt;
+ var firstPre=ev.first?Math.max(HEADWAY,TERMINAL_DWELL):0;
+ var endPost=ev.end?Math.max(post,TERMINAL_DWELL):post;
+ var lockStart=(ev.first?dep-hold[i]-firstPre:arr)-pre,lockEnd=dep+endPost+turnExt;
  var short=false;
  if(i>0){
  var list=(runs[evs[i-1].name+'>'+ev.name]||[]).filter(function(r){return r.cardIdx!==cd.cardIdx});
@@ -1277,3 +1280,4 @@ gen();renderRoutes();loadSharedRoutes();initSupabaseSync();
 </script>
 </body>
 </html>
+```[cite: 1]
