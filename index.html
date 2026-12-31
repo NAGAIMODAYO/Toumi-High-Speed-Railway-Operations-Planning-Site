@@ -2132,7 +2132,7 @@ function log(action,target){if(me)sb.from('tokai_edit_logs').insert({action:acti
 function send(action,rec){if(!me)return;var m=$('incidentMsg')||incidentMsgEl;
  function say(t){setTimeout(function(){m.textContent+=' '+t},300)}
  if(!NOTIFY_URL)return say('（メール通知は未設定です）');
- sb.auth.getSession().then(function(r){return fetch(NOTIFY_URL,{method:'POST',body:S({token:r.data.session.access_token,action:action,name:rec.name||'',location:rec.location||'',type:[rec.major,rec.minor].filter(Boolean).join('／'),detail:rec.free||''})})}).then(function(r){return r.json()}).then(function(d){if(!d.ok)throw new Error(d.error);say('通知メール'+d.sent+'件を送信しました。')}).catch(function(e){say('通知メールを送れませんでした：'+e.message)})}
+ sb.auth.getSession().then(function(r){var token=r&&r.data&&r.data.session&&r.data.session.access_token;if(!token)throw new Error('ログイン状態を確認できません。再ログインしてください');return fetch(NOTIFY_URL,{method:'POST',mode:'no-cors',body:S({token:token,action:action,name:rec.name||'',location:rec.location||'',type:[rec.major,rec.minor].filter(Boolean).join('／'),detail:rec.free||''})})}).then(function(){say('通知リクエストを送信しました。実際の送信結果はApps Scriptの「実行数」で確認してください。')}).catch(function(e){say('通知リクエストを送れませんでした：'+e.message)})}
 var put=putIncident,rem=removeIncident;
 putIncident=function(rec){var isNew=rec.createdAt===rec.updatedAt||!rec.editCount;return put(rec).then(function(v){log(isNew?'作成':'変更','事案 '+rec.name);send(isNew?'作成':'変更',rec);return v})};
 removeIncident=function(id){return rem(id).then(function(v){log('削除','事案 '+id);send('削除',{name:id});return v})};
