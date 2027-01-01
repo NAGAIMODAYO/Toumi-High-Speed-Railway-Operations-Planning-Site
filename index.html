@@ -1197,6 +1197,82 @@ noteBox.addEventListener('change',scheduleSync);
 document.getElementById('add').onclick=function(){addRow();gen();scheduleSync();};
 document.getElementById('gen').onclick=gen;
 document.getElementById('copyall').onclick=copyAll;
+// ===== ランダム行路作成 =====
+(function(){
+var SINGLE=['有田','小諸','山椒','波川','浪川','汐崎'];
+function pick(a){return a[Math.floor(Math.random()*a.length)];}
+function set(d,k,v){var e=d.querySelector('.'+k);if(e)e.value=v;}
+var btn=document.createElement('button');btn.type='button';btn.className='btn ghost';btn.textContent='ランダム作成';
+var all=document.getElementById('copyall');all.after(btn);
+var p=document.createElement('div');p.style.cssText='display:none;flex-basis:100%;width:100%;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:12px;margin:8px 0';
+p.innerHTML='<strong>ランダム行路作成</strong><div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0"><label>編成数<input class="rn" type="number" min="1" max="30" value="5"></label><label>運行開始<input class="rs" type="time" value="06:00"></label><label>運行終了<input class="re" type="time" value="10:00"></label></div><div>運行させる路線</div><div class="rl" style="display:flex;flex-wrap:wrap;gap:10px;margin:6px 0">'+LORD.map(function(n){return '<label style="display:flex;flex-direction:row;align-items:center;gap:4px"><input type="checkbox" value="'+n+'" style="width:auto" checked>'+(n===CHINO?CHINO_LABEL:n)+'</label>';}).join('')+'</div><button type="button" class="btn go">この条件で作成</button> <span class="rm" role="status"></span>';
+all.parentNode.after(p);
+btn.onclick=function(){p.style.display=p.style.display==='none'?'block':'none';};
+function sec(v){var a=v.split(':');return a[0]*3600+a[1]*60;}
+function setup(d,lines,from,to){
+ lcs(d).forEach(function(x){x.checked=false;x.disabled=false;});
+ var first=pick(lines),use=[first];if(lines.length>1&&Math.random()<0.5){var o=pick(lines);if(o!==first)use.push(o);}
+ use.forEach(function(n){var x=lc(d,n);x.checked=true;norm(d,x);});
+ if(lcs(d).some(function(x){return x.checked&&lines.indexOf(x.value)<0;}))return false;
+ refreshSt(d,false);
+ var on=function(n){var x=lc(d,n);return x&&x.checked;};
+ var veh=on('佐沼線')?['91']:on(CHINO)?['92','93']:on('東海緩行線')?['93','94']:on('東海支線')?['92']:['90','93','94'];
+ var v=pick(veh);set(d,'veh',v+'-000形');if(v==='92')set(d,'cars',on(CHINO)?'4':'2');syncVehicleCars(d);
+ var base=on('佐沼線')||on('東海緩行線')?'森の端(F)':on(CHINO)?'有田(G)':pick(['高原(M)','金原(E)']);
+ set(d,'base',base);set(d,'pwr','電');set(d,'spl','A');set(d,'spn','');
+ var depot=Array.prototype.map.call(d.querySelector('.depOut').options,function(o){return o.value;}).filter(function(n){return n.indexOf(base.split('(')[0])===0;})[0];
+ ['depOut','depIn'].forEach(function(k){var e=d.querySelector('.'+k);e.disabled=false;e.value=depot&&Math.random()<0.5?depot:'なし';});
+ var names=Array.prototype.map.call(d.querySelector('.from').options,function(o){return o.value;});
+ var a=pick(names),b=pick(names);if(a===b)return false;set(d,'from',a);set(d,'to',b);
+ var start=from+Math.floor(Math.random()*Math.max(1,(to-from-600)/10))*10;
+ set(d,'hh',Math.floor(start/3600));set(d,'mm',Math.floor(start%3600/60));set(d,'ss',start%60);
+ set(d,'rt',pick(['1','1','2','4','6']));set(d,'type',pick(['普通','普通','快速','通勤快速']));
+ set(d,'tk',pick(['あり','あり','なし','森居','桜並木']));
+ var change=Math.random()<0.25;set(d,'chs',change?pick(names):'なし');set(d,'cht',pick(['普通','快速','通勤快速']));
+ return true;
+}
+function check(){
+ var data=Array.prototype.map.call(rows.children,function(c,i){return simulateCardData(c,i);});
+ assignAllPlatforms(data);return data;
+}
+function count(data){return data.reduce(function(n,c){return n+(c.warns?c.warns.length:0);},0);}
+// 単線区間は、同じ駅間に2本入れない
+function singleOk(data){
+ var used={},good=true;
+ data.forEach(function(cd,i){(cd.legs||[]).forEach(function(lg){lg.events.forEach(function(ev,k){
+  var pv=lg.events[k-1];if(!pv||SINGLE.indexOf(ev.name)<0||SINGLE.indexOf(pv.name)<0)return;
+  var key=[pv.name,ev.name].sort().join(),list=used[key]=used[key]||[];
+  if(list.some(function(u){return u[0]!==i&&pv.depT<u[2]+40&&ev.arrT+40>u[1];}))good=false;
+  list.push([i,pv.depT,ev.arrT]);});});});
+ return good;
+}
+function newNo(letter){var have={};Array.prototype.forEach.call(rows.querySelectorAll('.trn'),function(e){have[e.value]=1;});var n;do{n=letter+(100+Math.floor(Math.random()*900));}while(have[n]);return n;}
+p.querySelector('.go').onclick=function(){
+ var msgEl=p.querySelector('.rm'),n=+p.querySelector('.rn').value,from=sec(p.querySelector('.rs').value||'06:00'),to=sec(p.querySelector('.re').value||'10:00');
+ var lines=Array.prototype.map.call(p.querySelectorAll('.rl input:checked'),function(e){return e.value;});
+ if(!lines.length||!(to>from+900)||!(n>=1&&n<=30)){msgEl.textContent='⚠ 編成数は1〜30、時間帯は15分より長く、路線は1つ以上にしてください';return;}
+ msgEl.textContent='作成中…';
+ setTimeout(function(){
+  var made=0;
+  for(var k=0;k<n;k++){
+   var base=count(check());addRow();var d=rows.lastElementChild,ok=false;
+   for(var t=0;t<200&&!ok;t++){
+    if(!setup(d,lines,from,to))continue;
+    var data=check(),me=data[data.length-1];
+    if(me.error||count(data)>base||!singleOk(data))continue;
+    // 選んだ路線を実際に走らない組み合わせは除く（車種・基地と食い違うため）
+    var used=me.routeLabel.split('→');if(lcs(d).some(function(x){return x.checked&&used.indexOf(x.value===CHINO?CHINO_LABEL:x.value)<0;}))continue;
+    ok=me.legs[me.legs.length-1].endT<=to;
+   }
+   if(!ok){d.remove();break;}
+   d.querySelector('.trn').value='';d.querySelector('.trn').value=newNo(d.querySelector('.base').value.match(/\((\w)\)/)[1]);made++;
+  }
+  renum();gen();scheduleSync();
+  msgEl.textContent=made+'編成を作成しました'+(made<n?'（残りは条件内で衝突しない行路が見つかりませんでした。時間帯か路線を広げてください）':'');
+ },30);
+};
+})();
+
 
 // ===== 停車駅設定 =====
 var stopOv=document.createElement('div');stopOv.className='stopov';stopOv.hidden=true;
